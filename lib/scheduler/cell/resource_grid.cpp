@@ -141,9 +141,9 @@ prb_bitmap carrier_subslot_resource_grid::used_prbs(crb_interval bwp_crb_lims, o
   ocudu_sanity_check(not symbols.empty(), "used_crbs called on an empty OFDM symbol range");
   ocudu_sanity_check(symbols.stop() <= NOF_OFDM_SYM_PER_SLOT_NORMAL_CP, "OFDM symbols out-of-bounds");
   slot_rb_bitmap slot_rbs_selected_symbols = slot_rbs.slice(symbols.start() * nof_rbs(), symbols.stop() * nof_rbs());
-  auto           prb_bits                  = fold_and_accumulate<MAX_NOF_PRBS>(
-                      slot_rbs_selected_symbols, nof_rbs(), bwp_crb_lims.start(), bwp_crb_lims.length())
-                      .convert_to<prb_bitmap>();
+  auto           prb_bits = fold_and_accumulate<MAX_NOF_PRBS>(
+                                slot_rbs_selected_symbols, nof_rbs(), bwp_crb_lims.start(), bwp_crb_lims.length())
+                                .convert_to<prb_bitmap>();
   return prb_bits;
 }
 
@@ -381,6 +381,21 @@ cell_resource_allocator::cell_resource_allocator(const cell_configuration& cfg_)
     dl_scs_carriers.clear();
     ul_scs_carriers.clear();
   }
+}
+
+// receive indication message from outbound
+void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
+{
+  // TEMPORARY MOCK for testing the influence of blocked CRBs in the scheduler.
+  // Replace with a read of the external policy (e.g. dApp/E3) shared state once that path is wired up.
+  // A CRB bitmap bit set to true means the CRB is blocked on all symbols and cannot be used for data allocations.
+  const auto carrier_dims = get_carrier_rb_dims(cfg.params.dl_cfg_common.freq_info_dl.scs_carrier_list.back());
+  blocked_crbs.resize(carrier_dims.stop());
+  blocked_crbs.reset();
+  // Block the middle third of the carrier: [start + width/3, start + 2*width/3).
+  const unsigned start = carrier_dims.start() + carrier_dims.length() / 3;
+  const unsigned stop  = carrier_dims.start() + 2 * carrier_dims.length() / 3;
+  blocked_crbs.fill(start, stop);
 }
 
 void cell_resource_allocator::slot_indication(slot_point sl_tx)

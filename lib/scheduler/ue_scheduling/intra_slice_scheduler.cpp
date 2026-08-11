@@ -343,14 +343,14 @@ unsigned intra_slice_scheduler::schedule_ul_retx_candidates(ul_ran_slice_candida
   for (auto it = pending_harqs.begin(); it != pending_harqs.end();) {
     // Note: During retx alloc, the pending HARQ list will mutate. So, we prefetch the next node.
     auto prev_it = it++;
-    auto h       = *prev_it;
+    auto harq    = *prev_it;
 
-    if (h.get_grant_params().slice_id != slice.id()) {
+    if (harq.get_grant_params().slice_id != slice.id()) {
       continue;
     }
-    const slice_ue& u = slice_ues[h.ue_index()];
+    const slice_ue& slice_ue = slice_ues[harq.ue_index()];
 
-    if (not can_allocate_pusch(u, u.get_cc())) {
+    if (not can_allocate_pusch(slice_ue, slice_ue.get_cc())) {
       continue;
     }
 
@@ -360,7 +360,7 @@ unsigned intra_slice_scheduler::schedule_ul_retx_candidates(ul_ran_slice_candida
     // Use the slice's live remaining budget, not its static config max, which can be stale once PUCCH or other
     // slices have already used some of the slot's PRBs.
     auto result = ue_alloc.allocate_ul_grant(ue_retx_ul_grant_request{
-        u, pusch_slot, h, used_ul_vrbs, ofdm_symbol_range{0, min_srs_symbol}, slice.remaining_rbs()});
+        slice_ue, pusch_slot, harq, used_ul_vrbs, ofdm_symbol_range{0, min_srs_symbol}, slice.remaining_rbs()});
     if (not result.has_value() and result.error() == alloc_status::skip_slot) {
       // Received signal to stop allocations in the slot.
       break;
@@ -772,7 +772,7 @@ unsigned intra_slice_scheduler::max_pdschs_to_alloc(const dl_ran_slice_candidate
   // Determine how many PDCCHs can be allocated in this slot.
   const auto& pdcch_res  = cell_alloc[pdcch_slot].result;
   const int   max_pdcchs = std::min(static_cast<int>(MAX_DL_PDCCH_PDUS_PER_SLOT - pdcch_res.dl.dl_pdcchs.size()),
-                                  static_cast<int>(expert_cfg.max_pdcch_alloc_attempts_per_slot - dl_attempts_count));
+                                    static_cast<int>(expert_cfg.max_pdcch_alloc_attempts_per_slot - dl_attempts_count));
   pdschs_to_alloc        = std::min(pdschs_to_alloc, max_pdcchs);
   if (pdschs_to_alloc <= 0) {
     return 0;
@@ -783,7 +783,7 @@ unsigned intra_slice_scheduler::max_pdschs_to_alloc(const dl_ran_slice_candidate
       std::min(static_cast<int>(MAX_PDSCH_PDUS_PER_SLOT), static_cast<int>(expert_cfg.max_pdschs_per_slot));
   int allocated_pdschs = pdsch_res.dl.ue_grants.size() + pdsch_res.dl.bc.sibs.size() + pdsch_res.dl.rar_grants.size() +
                          pdsch_res.dl.paging_grants.size();
-  pdschs_to_alloc = std::min(pdschs_to_alloc, max_pdschs - allocated_pdschs);
+  pdschs_to_alloc      = std::min(pdschs_to_alloc, max_pdschs - allocated_pdschs);
   if (pdschs_to_alloc <= 0) {
     return 0;
   }
@@ -824,7 +824,7 @@ unsigned intra_slice_scheduler::max_puschs_to_alloc(const ul_ran_slice_candidate
   // Determine how many PDCCHs can be allocated in this slot.
   const auto& pdcch_res  = cell_alloc[pdcch_slot].result;
   const auto  max_pdcchs = std::min(static_cast<int>(MAX_UL_PDCCH_PDUS_PER_SLOT - pdcch_res.dl.ul_pdcchs.size()),
-                                   static_cast<int>(expert_cfg.max_pdcch_alloc_attempts_per_slot - ul_attempts_count));
+                                    static_cast<int>(expert_cfg.max_pdcch_alloc_attempts_per_slot - ul_attempts_count));
   puschs_to_alloc        = std::min(puschs_to_alloc, max_pdcchs);
   if (puschs_to_alloc <= 0) {
     return 0;
@@ -874,6 +874,13 @@ void intra_slice_scheduler::update_used_dl_vrbs(const dl_ran_slice_candidate& sl
     used_prbs.fill(prb_lims.stop(), used_prbs.size());
   }
 
+  // Mark as used the PRBs blocked by the external policy. The slice reindexes the carrier-wide CRB bitmap into the BWP,
+  // so that bit 0 corresponds to PRB 0 of the BWP.
+  if (cell_alloc.blocked_crbs.any()) {
+    used_prbs |= cell_alloc.blocked_crbs.template slice<MAX_NOF_PRBS, prb_tag>(ss_info.dl_crb_lims.start(),
+                                                                               ss_info.dl_crb_lims.stop());
+  }
+
   // Perform inverse VRB-to-PRB mapping when interleaving is enabled for this slice/BWP.
   if (enable_pdsch_interleaving) {
     const auto& interleaved_mapping = ss_info.interleaved_mapping.value();
@@ -894,10 +901,11 @@ void intra_slice_scheduler::update_used_ul_vrbs(const ul_ran_slice_candidate& sl
 
   // The mapping from CRBs to VRBs is different for UEs configured with a common SearchSpace that uses DCI 1_0.
   // [Implementation defined] We assume all the UEs of this cell are configured the same way in that regard.
-  const slice_ue_repository&       slice_ues   = slice.get_slice_ues();
-  static constexpr search_space_id ue_ded_ss   = to_search_space_id(2);
-  const search_space_info&         ss_info     = slice_ues.begin()->get_cc().cfg().search_space(ue_ded_ss);
-  const auto&                      ul_crb_lims = ss_info.ul_crb_lims;
+  const slice_ue_repository&       slice_ues = slice.get_slice_ues();
+  static constexpr search_space_id ue_ded_ss = to_search_space_id(2);
+  const search_space_info&         ss_info   = slice_ues.begin()->get_cc().cfg().search_space(ue_ded_ss);
+  // CRB Limits within which the PUSCH allocation must be performed. This is a subset of the BWP CRB limits.
+  const auto& ul_crb_lims = ss_info.ul_crb_lims;
 
   // (Implementation-defined) We use the common PUSCH TD resources as a reference for the computation of RBs unavailable
   // for PDSCH. This assumes that these resources are not colliding with SRS.
@@ -928,7 +936,12 @@ void intra_slice_scheduler::update_used_ul_vrbs(const ul_ran_slice_candidate& sl
     return;
   }
 
-  used_ul_vrbs = cell_alloc[pusch_slot]
-                     .ul_res_grid.used_prbs(init_ul_bwp.generic_params.scs, ul_crb_lims, symbols_to_check)
-                     .convert_to<vrb_bitmap>();
+  prb_bitmap used_prbs =
+      cell_alloc[pusch_slot].ul_res_grid.used_prbs(init_ul_bwp.generic_params.scs, ul_crb_lims, symbols_to_check);
+
+  if (cell_alloc.blocked_crbs.any()) {
+    used_prbs |= cell_alloc.blocked_crbs.template slice<MAX_NOF_PRBS, prb_tag>(ul_crb_lims.start(), ul_crb_lims.stop());
+  }
+
+  used_ul_vrbs = used_prbs.convert_to<vrb_bitmap>();
 }

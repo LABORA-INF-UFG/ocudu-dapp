@@ -418,10 +418,12 @@ static std::optional<ul_sched_context> get_ul_sched_context(const slice_ue&     
   interval<unsigned> nof_rb_lims = cell_cfg.expert_cfg.ue.pusch_nof_rbs &
                                    ue_cell_cfg.rrm_cfg().pusch_grant_size_limits.convert_to<interval<unsigned>>() &
                                    slice_max_lims;
-  const auto crb_lims = cell_cfg.expert_cfg.ue.pusch_crb_limits & ss.ul_crb_lims;
-  const auto prb_lims = crb_to_prb(ss.ul_crb_lims, crb_lims);
-  const auto vrb_lims = prb_lims.convert_to<vrb_interval>();
-  nof_rb_lims         = nof_rb_lims & interval<unsigned>{0, vrb_lims.length()};
+  // TODO: include crb blacklist into cell_cfg and use it here to filter out the RBs that cannot be used for PUSCH allocation.
+  // similar to OAI's implementation the blacklist comes from the cell configuration.
+  const auto         crb_lims    = cell_cfg.expert_cfg.ue.pusch_crb_limits & ss.ul_crb_lims;
+  const auto         prb_lims    = crb_to_prb(ss.ul_crb_lims, crb_lims);
+  const auto         vrb_lims    = prb_lims.convert_to<vrb_interval>();
+  nof_rb_lims                    = nof_rb_lims & interval<unsigned>{0, vrb_lims.length()};
   if (nof_rb_lims.empty()) {
     // Invalid RB allocation range.
     return std::nullopt;

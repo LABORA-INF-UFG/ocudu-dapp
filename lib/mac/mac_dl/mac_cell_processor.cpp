@@ -390,6 +390,7 @@ void mac_cell_processor::handle_slot_indication_impl(slot_point_extended      sl
     }
   }
 
+  // Process UL symbols
   if (sl_res.ul.nof_ul_symbols > 0) {
     trace_point ul_tti_req_tp = l2_tracer.now();
 
@@ -397,6 +398,7 @@ void mac_cell_processor::handle_slot_indication_impl(slot_point_extended      sl
     mac_ul_sched_result mac_ul_res{};
     mac_ul_res.slot   = sl_tx;
     mac_ul_res.ul_res = &sl_res.ul;
+    // Notifies slot scheduled PUCCH/PUSCH grants.
     phy_cell.on_new_uplink_scheduler_results(mac_ul_res);
 
     metrics_meas.on_ul_tti_req();

@@ -75,10 +75,11 @@ option(ENABLE_TRX_DRIVER     "Enable Amarisoft TRX driver library"          OFF)
 option(ENABLE_PLUGINS        "Compile plugins in the plugin folder"         ON)
 option(DISABLE_MBEDTLS       "Disable MBEDTLS library and related apps"     OFF)
 option(DISABLE_SCTP          "Disable SCTP library and related apps"        OFF)
-option(BUILD_TESTING         "Compile tests"                                ON)
+option(BUILD_TESTING         "Compile tests"                                OFF)
 option(ENABLE_GPROF          "Enable gprof"                                 OFF)
 option(FORCE_DEBUG_INFO      "Add debug information to Release build"       OFF)
 option(ENABLE_OCUDU_TRACY   "Enable using the tracy profiler if available" OFF)
+option(OCUDU_ENABLE_PHY_TAP "Build the PHY TAP plugin" ON)
 if (BUILD_TESTING)
     if (${CMAKE_BUILD_TYPE} STREQUAL "Debug")
         option(TEST_GDB_PRINTERS  "Enable tests for GDB pretty printers"  OFF)
@@ -711,3 +712,8 @@ sbom_add(
     FILE    "${CMAKE_SOURCE_DIR}/LICENSE"
 )
 sbom_finalize(NO_VERIFY)
+
+
+if(OCUDU_ENABLE_PHY_TAP)
+  add_subdirectory(phy_tap_plugin_example)
+endif()

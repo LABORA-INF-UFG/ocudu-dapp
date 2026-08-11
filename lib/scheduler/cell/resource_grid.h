@@ -7,6 +7,7 @@
 #include "../config/cell_configuration.h"
 #include "../support/bwp_helpers.h"
 #include "ocudu/adt/circular_vector.h"
+#include "ocudu/ran/resource_allocation/rb_bitmap.h"
 #include "ocudu/ran/slot_point.h"
 #include "ocudu/scheduler/result/sched_result.h"
 
@@ -322,7 +323,11 @@ struct cell_resource_allocator {
   const unsigned max_dl_slot_alloc_delay;
   const unsigned max_ul_slot_alloc_delay;
 
+  crb_bitmap blocked_crbs;
+
   explicit cell_resource_allocator(const cell_configuration& cfg_);
+
+  void update_blocked_crbs(slot_point sl_tx);
 
   /// Indicate the processing of a new slot in the scheduler.
   void slot_indication(slot_point sl_tx);

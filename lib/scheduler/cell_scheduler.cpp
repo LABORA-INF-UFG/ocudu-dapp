@@ -82,6 +82,9 @@ void cell_scheduler::run_slot(slot_point_extended sl_tx_ext)
   // > Start with clearing old allocations from the grid.
   reset_resource_grid(sl_tx);
 
+  // > Update blocked CRBs from the external policy source before any scheduling decision for this slot.
+  res_grid.update_blocked_crbs(sl_tx);
+
   // > SSB scheduling.
   ssb_sch.run_slot(res_grid, sl_tx);
 

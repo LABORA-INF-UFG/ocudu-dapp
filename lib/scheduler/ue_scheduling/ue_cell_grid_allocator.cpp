@@ -606,8 +606,8 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
 {
   ocudu_assert(not vrbs.empty(), "Invalid set of PUSCH VRBs");
 
-  ue&      u     = ues[grant.user->ue_index()];
-  ue_cell& ue_cc = *u.find_cell(cell_alloc.cell_index());
+  ue&      ue    = ues[grant.user->ue_index()];
+  ue_cell& ue_cc = *ue.find_cell(cell_alloc.cell_index());
 
   const ue_cell_configuration& ue_cell_cfg = ue_cc.cfg();
   const cell_configuration&    cell_cfg    = ue_cell_cfg.cell_cfg_common;
@@ -665,8 +665,8 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
           "ue={} rnti={}: Failed to allocate PUSCH. Cause: {} with this "
           "configuration: mcs={} vrbs={} symbols={} nof_oh={} tb-sc-field={} layers={} pi2bpsk={} "
           "harq_bits={} csi1_bits={} csi2_bits={} mcs_table_idx={} dmrs_A_pos={} is_dmrs_type2={} dmrs_add_pos_idx={}",
-          fmt::underlying(u.ue_index),
-          u.crnti,
+          fmt::underlying(ue.ue_index),
+          ue.crnti,
           to_string(mcs_tbs_info.error()),
           grant.cfg.recommended_mcs,
           vrbs,
@@ -774,7 +774,7 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
 
   // Fill PUSCH PDU.
   ul_sched_info& msg     = *grant.pusch;
-  msg.context.ue_index   = u.ue_index;
+  msg.context.ue_index   = ue.ue_index;
   msg.context.ss_id      = grant.cfg.ss_id;
   msg.context.k2         = final_k2;
   msg.context.nof_retxs  = grant.h_ul.nof_retxs();
@@ -787,7 +787,7 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
       build_pusch_f0_0_tc_rnti(msg.pusch_cfg,
                                pusch_cfg,
                                mcs_tbs_info.value().tbs,
-                               u.crnti,
+                               ue.crnti,
                                cell_cfg,
                                grant.pdcch->dci.as_tc_rnti_f0_0(),
                                vrbs,
@@ -795,7 +795,7 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
       break;
     case dci_ul_rnti_config_type::c_rnti_f0_0:
       build_pusch_f0_0_c_rnti(msg.pusch_cfg,
-                              u.crnti,
+                              ue.crnti,
                               pusch_cfg,
                               mcs_tbs_info.value().tbs,
                               cell_cfg,
@@ -806,7 +806,7 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
       break;
     case dci_ul_rnti_config_type::c_rnti_f0_1:
       build_pusch_f0_1_c_rnti(msg.pusch_cfg,
-                              u.crnti,
+                              ue.crnti,
                               pusch_cfg,
                               mcs_tbs_info.value(),
                               ue_cell_cfg,
@@ -835,10 +835,10 @@ void ue_cell_grid_allocator::set_pusch_params(ul_grant_info& grant, const vrb_in
   grant.h_ul.save_grant_params(pusch_sched_ctx, msg.pusch_cfg);
 
   // Register UL allocations for this slot.
-  u.logical_channels().handle_ul_grant(grant.h_ul.get_grant_params().tbs);
+  ue.logical_channels().handle_ul_grant(grant.h_ul.get_grant_params().tbs);
 
   // Update DRX state given the new allocation.
-  u.drx_controller().on_new_ul_pdcch_alloc(pdcch_alloc.slot, pusch_alloc.slot);
+  ue.drx_controller().on_new_ul_pdcch_alloc(pdcch_alloc.slot, pusch_alloc.slot);
 
   // Update the number of PRBs used in the PUSCH allocation.
   ue_cc.get_pusch_power_controller().update_pusch_pw_ctrl_state(pusch_alloc.slot, vrbs.length());
