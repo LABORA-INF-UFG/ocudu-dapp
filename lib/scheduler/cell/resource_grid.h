@@ -234,6 +234,14 @@ public:
   /// \return a PRB bitmap of the BWP with bits set to one for unavailable PRBs.
   prb_bitmap used_prbs(subcarrier_spacing scs, crb_interval crb_lims, ofdm_symbol_range symbols) const;
 
+  /// \brief Marks the provided blocked CRBs as occupied on all symbols of every carrier of this grid.
+  ///
+  /// Used to exclude a set of CRBs (e.g. blocked by an external spectrum policy) from any allocation, including
+  /// control channels and the fallback scheduler. A bit set to true in \c blocked means the corresponding CRB is
+  /// unavailable on all symbols.
+  /// \param[in] blocked CRB bitmap where a bit set to true indicates a blocked CRB.
+  void fill_blocked(const crb_bitmap& blocked);
+
   /// Checks whether all the provided symbol x RB range in the cell resource grid are set.
   /// \param grant contains the symbol x RB range to be tested.
   /// \return true if all symbols x RBs of grant are currently set in the resource grid.
@@ -291,10 +299,15 @@ struct cell_slot_resource_allocator {
   /// Stores all the allocated RBs and symbols for UL.
   cell_slot_resource_grid ul_res_grid;
 
+  /// Cell-wide blocked CRBs (owned by \c cell_resource_allocator). Applied to the grids at slot reset so that all
+  /// allocators (data, control and fallback) treat them as occupied.
+  const crb_bitmap* blocked_crbs = nullptr;
+
   explicit cell_slot_resource_allocator(const cell_configuration& cfg_);
   explicit cell_slot_resource_allocator(const cell_configuration&  cfg_,
                                         span<scs_specific_carrier> dl_scs_carriers,
-                                        span<scs_specific_carrier> ul_scs_carriers);
+                                        span<scs_specific_carrier> ul_scs_carriers,
+                                        const crb_bitmap*         blocked_crbs_);
 
   /// copies and moves are disabled to ensure pointer/reference validity.
   cell_slot_resource_allocator(const cell_slot_resource_allocator&)            = delete;

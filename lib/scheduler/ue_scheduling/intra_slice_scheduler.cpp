@@ -874,13 +874,6 @@ void intra_slice_scheduler::update_used_dl_vrbs(const dl_ran_slice_candidate& sl
     used_prbs.fill(prb_lims.stop(), used_prbs.size());
   }
 
-  // Mark as used the PRBs blocked by the external policy. The slice reindexes the carrier-wide CRB bitmap into the BWP,
-  // so that bit 0 corresponds to PRB 0 of the BWP.
-  if (cell_alloc.blocked_crbs.any()) {
-    used_prbs |= cell_alloc.blocked_crbs.template slice<MAX_NOF_PRBS, prb_tag>(ss_info.dl_crb_lims.start(),
-                                                                               ss_info.dl_crb_lims.stop());
-  }
-
   // Perform inverse VRB-to-PRB mapping when interleaving is enabled for this slice/BWP.
   if (enable_pdsch_interleaving) {
     const auto& interleaved_mapping = ss_info.interleaved_mapping.value();
@@ -938,10 +931,6 @@ void intra_slice_scheduler::update_used_ul_vrbs(const ul_ran_slice_candidate& sl
 
   prb_bitmap used_prbs =
       cell_alloc[pusch_slot].ul_res_grid.used_prbs(init_ul_bwp.generic_params.scs, ul_crb_lims, symbols_to_check);
-
-  if (cell_alloc.blocked_crbs.any()) {
-    used_prbs |= cell_alloc.blocked_crbs.template slice<MAX_NOF_PRBS, prb_tag>(ul_crb_lims.start(), ul_crb_lims.stop());
-  }
 
   used_ul_vrbs = used_prbs.convert_to<vrb_bitmap>();
 }

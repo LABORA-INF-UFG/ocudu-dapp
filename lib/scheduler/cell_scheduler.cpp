@@ -79,11 +79,12 @@ void cell_scheduler::run_slot(slot_point_extended sl_tx_ext)
     }
   }
 
+  // > Update blocked CRBs from the external policy source. This must happen before the resource grid is reset, so that
+  //   the reset applies the most recent blocked-CRB bitmap to the grids of the slot to be scheduled.
+  res_grid.update_blocked_crbs(sl_tx);
+
   // > Start with clearing old allocations from the grid.
   reset_resource_grid(sl_tx);
-
-  // > Update blocked CRBs from the external policy source before any scheduling decision for this slot.
-  res_grid.update_blocked_crbs(sl_tx);
 
   // > SSB scheduling.
   ssb_sch.run_slot(res_grid, sl_tx);

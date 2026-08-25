@@ -6,6 +6,8 @@
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/scheduler/resource_grid_util.h"
 #include "ocudu/support/compiler.h"
+#include <cstdlib>
+#include <cstring>
 
 using namespace ocudu;
 
@@ -267,6 +269,24 @@ cell_slot_resource_grid::used_prbs(subcarrier_spacing scs, crb_interval crb_lims
   return carrier.subslot_rbs.used_prbs(crb_lims, symbols);
 }
 
+void cell_slot_resource_grid::fill_blocked(const crb_bitmap& blocked)
+{
+  if (not blocked.any()) {
+    return;
+  }
+  for (auto& carrier : carrier_grids) {
+    const crb_interval dims       = carrier.subslot_rbs.rb_dims();
+    const unsigned     block_stop = std::min(dims.stop(), static_cast<unsigned>(blocked.size()));
+    if (block_stop <= dims.start()) {
+      continue;
+    }
+    for_each_interval(blocked, dims.start(), block_stop, [&carrier](size_t crb_start, size_t crb_stop) {
+      carrier.subslot_rbs.fill(ofdm_symbol_range{0, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP},
+                               crb_interval{static_cast<unsigned>(crb_start), static_cast<unsigned>(crb_stop)});
+    });
+  }
+}
+
 bool cell_slot_resource_grid::all_set(grant_info grant) const
 {
   const auto& carrier = get_carrier(grant.scs);
@@ -304,8 +324,9 @@ cell_slot_resource_allocator::cell_slot_resource_allocator(const cell_configurat
 
 cell_slot_resource_allocator::cell_slot_resource_allocator(const cell_configuration&  cfg_,
                                                            span<scs_specific_carrier> dl_scs_carriers,
-                                                           span<scs_specific_carrier> ul_scs_carriers) :
-  cfg(cfg_), dl_res_grid(dl_scs_carriers), ul_res_grid(ul_scs_carriers)
+                                                           span<scs_specific_carrier> ul_scs_carriers,
+                                                           const crb_bitmap*         blocked_crbs_) :
+  cfg(cfg_), dl_res_grid(dl_scs_carriers), ul_res_grid(ul_scs_carriers), blocked_crbs(blocked_crbs_)
 {
   result.ul.pucchs.reserve(MAX_PUCCH_PDUS_PER_SLOT);
 }
@@ -314,6 +335,12 @@ void cell_slot_resource_allocator::slot_indication(slot_point sl)
 {
   // Clear previous results.
   clear();
+
+  // Mark blocked CRBs as occupied on all symbols so every allocator (data, control and fallback) avoids them.
+  if (blocked_crbs != nullptr) {
+    dl_res_grid.fill_blocked(*blocked_crbs);
+    ul_res_grid.fill_blocked(*blocked_crbs);
+  }
 
   // Initiate new slot in the same grid ring location.
   slot                     = sl;
@@ -377,7 +404,7 @@ cell_resource_allocator::cell_resource_allocator(const cell_configuration& cfg_)
         ul_scs_carriers.emplace_back(carrier);
       }
     }
-    slots.emplace_back(cfg, dl_scs_carriers, ul_scs_carriers);
+    slots.emplace_back(cfg, dl_scs_carriers, ul_scs_carriers, &blocked_crbs);
     dl_scs_carriers.clear();
     ul_scs_carriers.clear();
   }
@@ -388,7 +415,19 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
 {
   // TEMPORARY MOCK for testing the influence of blocked CRBs in the scheduler.
   // Replace with a read of the external policy (e.g. dApp/E3) shared state once that path is wired up.
-  // A CRB bitmap bit set to true means the CRB is blocked on all symbols and cannot be used for data allocations.
+  // A CRB bitmap bit set to true means the CRB is blocked on all symbols and cannot be used for allocations.
+  //
+  // Disabled by default so unit tests run unblocked. Enable with the environment variable
+  // OCUDU_BLOCKED_CRBS_MOCK=1 to exercise the blocked-CRB path.
+  static const bool mock_enabled = [] {
+    const char* env = std::getenv("OCUDU_BLOCKED_CRBS_MOCK");
+    return env != nullptr && std::strcmp(env, "1") == 0;
+  }();
+  if (not mock_enabled) {
+    blocked_crbs.reset();
+    return;
+  }
+
   const auto carrier_dims = get_carrier_rb_dims(cfg.params.dl_cfg_common.freq_info_dl.scs_carrier_list.back());
   blocked_crbs.resize(carrier_dims.stop());
   blocked_crbs.reset();
