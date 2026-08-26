@@ -3,6 +3,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "cell_scheduler.h"
+#include <cstdlib>
 
 using namespace ocudu;
 
@@ -39,6 +40,14 @@ cell_scheduler::cell_scheduler(const scheduler_expert_config&                  s
                                                                    &metrics,
                                                                    &event_logger,
                                                                    cell_tracer.get()});
+
+  // Enable the ZMQ scheduling-result visualizer if a bind address is provided through the environment.
+  if (const char* vis_addr = std::getenv("OCUDU_SCHED_VISUALIZER_ZMQ"); vis_addr != nullptr && vis_addr[0] != '\0') {
+    const auto carrier_dims =
+        get_carrier_rb_dims(cell_cfg.params.dl_cfg_common.freq_info_dl.scs_carrier_list.back());
+    sched_vis = std::make_unique<sched_result_publisher>(vis_addr, cell_cfg.params.pci, carrier_dims.stop());
+    logger.info("cell={}: Scheduler result visualizer enabled on {}.", fmt::underlying(cell_cfg.cell_index), vis_addr);
+  }
 }
 
 void cell_scheduler::handle_si_update_request(const si_scheduling_update_request& msg)
@@ -120,6 +129,11 @@ void cell_scheduler::run_slot(slot_point_extended sl_tx_ext)
 
   // > Push the scheduler results to the metrics handler.
   metrics.push_result(sl_tx_ext, last_result(), slot_dur);
+
+  // > Publish the scheduling result for visualization (blocked CRBs + allocations), if enabled.
+  if (sched_vis != nullptr) {
+    sched_vis->publish(sl_tx, last_result(), res_grid.blocked_crbs);
+  }
 }
 
 void cell_scheduler::handle_error_indication(slot_point sl_tx, scheduler_slot_handler::error_outcome event)

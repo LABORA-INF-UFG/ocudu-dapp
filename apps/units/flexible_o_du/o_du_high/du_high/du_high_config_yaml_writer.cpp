@@ -610,6 +610,14 @@ static void fill_du_high_sched_expert_section(YAML::Node& node, const du_high_un
   sched_node["paging_dci_aggr_lev"]       = config.paging_dci_aggr_lev;
   sched_node["max_paging_retries"]        = config.max_paging_retries;
 
+  if (not config.blocked_crbs.empty()) {
+    YAML::Node blocked_node = YAML::Node(YAML::NodeType::Sequence);
+    for (const auto& range : config.blocked_crbs) {
+      blocked_node.push_back(range);
+    }
+    sched_node["blocked_crbs"] = blocked_node;
+  }
+
   if (config.policy_cfg.has_value() and std::holds_alternative<time_qos_scheduler_config>(*config.policy_cfg)) {
     YAML::Node policy_node;
     YAML::Node policy_pf_node;

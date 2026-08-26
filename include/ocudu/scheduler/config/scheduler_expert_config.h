@@ -10,6 +10,7 @@
 #include "ocudu/adt/interval.h"
 #include "ocudu/ran/direct_current_offset.h"
 #include "ocudu/ran/pdcch/aggregation_level.h"
+#include "ocudu/ran/resource_allocation/rb_interval.h"
 #include "ocudu/ran/resource_allocation/vrb_to_prb.h"
 #include "ocudu/ran/resource_block.h"
 #include "ocudu/ran/sch/sch_mcs.h"
@@ -200,6 +201,13 @@ struct scheduler_ue_expert_config {
   vrb_to_prb::mapping_type pdsch_interleaving_bundle_size{vrb_to_prb::mapping_type::non_interleaved};
   /// Boundaries in RB interval for resource allocation of UE PUSCHs.
   crb_interval pusch_crb_limits{0, MAX_NOF_PRBS};
+  /// \brief CRB intervals that are blocked in this cell.
+  ///
+  /// A CRB belonging to any of these intervals cannot be used for any allocation (data, control or fallback) on any
+  /// symbol of the slot. This is a testing mechanism (mock) for the blocked-CRB feature; it is meant to be replaced by
+  /// an external policy source (e.g. dApp/E3) once that path is wired up. Can also be set through the
+  /// \c OCUDU_BLOCKED_CRBS_MOCK environment variable, which takes precedence over this configuration.
+  std::vector<crb_interval> blocked_crbs;
   /// Minimum distance between PUCCH and PUSCH in number of PRBs.
   unsigned min_pucch_pusch_prb_distance = 1;
   /// \brief SINR threshold, in dB, below which PUCCH PDUs are always considered invalid.

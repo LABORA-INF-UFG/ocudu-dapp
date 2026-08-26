@@ -33,6 +33,10 @@ set(SOURCES
         support/csi_rs_helper.cpp
         srs/srs_allocator_impl.cpp)
 
+if (ZEROMQ_FOUND)
+    list(APPEND SOURCES support/sched_result_publisher.cpp)
+endif()
+
 add_library(ocudu_sched STATIC ${SOURCES}
         $<TARGET_OBJECTS:sched_config_manager>
         $<TARGET_OBJECTS:sched_cell>
@@ -40,3 +44,8 @@ add_library(ocudu_sched STATIC ${SOURCES}
         $<TARGET_OBJECTS:sched_ue_context>
         $<TARGET_OBJECTS:ue_sched>)
 target_link_libraries(ocudu_sched ocudu_ran sched_config sched_ue_context sched_support scheduler_logger)
+if (ZEROMQ_FOUND)
+    target_compile_definitions(ocudu_sched PRIVATE OCUDU_ENABLE_SCHED_VISUALIZATION)
+    target_include_directories(ocudu_sched PRIVATE ${ZEROMQ_INCLUDE_DIRS})
+    target_link_libraries(ocudu_sched ${ZEROMQ_LIBRARIES})
+endif()

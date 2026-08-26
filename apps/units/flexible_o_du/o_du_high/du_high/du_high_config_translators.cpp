@@ -28,6 +28,8 @@
 #include "ocudu/scheduler/config/scheduler_expert_config_validator.h"
 #include "ocudu/scheduler/config/time_domain_resource_helper.h"
 #include <algorithm>
+#include <exception>
+#include <string>
 
 using namespace ocudu;
 
@@ -1266,6 +1268,25 @@ static scheduler_expert_config generate_scheduler_expert_config(const du_high_un
   out_cfg.ue.pdsch_crb_limits                 = {pdsch.start_rb, pdsch.end_rb};
   out_cfg.ue.pdsch_interleaving_bundle_size   = pdsch.interleaving_bundle_size;
   out_cfg.ue.pusch_crb_limits                 = {pusch.start_rb, pusch.end_rb};
+
+  // Blocked CRBs (testing/mock mechanism). Each entry is a "start-stop" CRB range, e.g. "0-15".
+  for (const std::string& range : app_sched_expert_cfg.blocked_crbs) {
+    const size_t dash_pos = range.find('-');
+    if (dash_pos == std::string::npos) {
+      report_error("Invalid blocked_crbs entry \"{}\". Expected \"start-stop\".\n", range);
+    }
+    try {
+      const unsigned start = static_cast<unsigned>(std::stoul(range.substr(0, dash_pos)));
+      const unsigned stop  = static_cast<unsigned>(std::stoul(range.substr(dash_pos + 1)));
+      if (stop <= start) {
+        report_error("Invalid blocked_crbs entry \"{}\". The stop value must be greater than the start value.\n",
+                     range);
+      }
+      out_cfg.ue.blocked_crbs.emplace_back(crb_interval{start, stop});
+    } catch (const std::exception&) {
+      report_error("Invalid blocked_crbs entry \"{}\". Expected a numeric \"start-stop\" range.\n", range);
+    }
+  }
   if (app_sched_expert_cfg.policy_cfg.has_value()) {
     out_cfg.ue.policy_cfg = *app_sched_expert_cfg.policy_cfg;
   }

@@ -807,6 +807,15 @@ static void configure_cli11_scheduler_args(CLI::App& app, du_high_unit_scheduler
       ->capture_default_str()
       ->check(CLI::Range(1U, 10U));
 
+  // Blocked CRBs (testing/mock mechanism). Each element must be a "start-stop" CRB range, e.g. "0-15,40-45".
+  add_option(app,
+             "--blocked_crbs",
+             sched_params.blocked_crbs,
+             "CRB intervals that are blocked for scheduling (no data/control allocation on them). List of "
+             "\"start-stop\" ranges, e.g. \"0-15\". Testing mock for the blocked-CRB feature.")
+      ->expected(1, 100)
+      ->delimiter(',');
+
   CLI::App* policy_cfg_cmd =
       add_subcommand(app, "policy", "Scheduler policy configuration. By default, time-domain QoS-aware policy is used.")
           ->configurable();

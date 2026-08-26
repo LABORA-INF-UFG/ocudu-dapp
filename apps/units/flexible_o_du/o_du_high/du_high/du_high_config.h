@@ -117,6 +117,12 @@ struct du_high_unit_scheduler_config {
   unsigned paging_dci_aggr_lev = 4;
   /// Maximum number of times a paging message is retransmitted before being dropped.
   unsigned max_paging_retries = 2;
+  /// \brief CRB intervals that are blocked for scheduling in this cell (testing/mock mechanism).
+  ///
+  /// Each element is a range expressed as "start-stop" (e.g. "0-15"). A CRB in any of these ranges is treated as
+  /// occupied on all symbols, so no allocation (data, control or fallback) is scheduled on it. This is a mock for the
+  /// blocked-CRB feature and is meant to be replaced by an external policy source once that path is wired up.
+  std::vector<std::string> blocked_crbs;
 };
 
 /// DRX configuration.

@@ -19,6 +19,7 @@
 #include "pdcch_scheduling/pdcch_resource_allocator_impl.h"
 #include "pucch_scheduling/pucch_allocator_impl.h"
 #include "srs/srs_allocator_impl.h"
+#include "support/sched_result_publisher.h"
 #include "uci_scheduling/uci_allocator_impl.h"
 #include "ue_scheduling/ue_scheduler.h"
 
@@ -96,6 +97,9 @@ private:
 
   /// Reference to UE scheduler whose DU cell group contains this cell.
   ue_scheduler::unique_cell_ptr ue_sched;
+
+  /// Optional ZMQ publisher of the per-slot scheduling results (visualization/testing aid).
+  std::unique_ptr<sched_result_publisher> sched_vis;
 
   /// Current state of the cell.
   bool active = false;

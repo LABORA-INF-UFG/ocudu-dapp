@@ -6,8 +6,10 @@
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/scheduler/resource_grid_util.h"
 #include "ocudu/support/compiler.h"
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 
 using namespace ocudu;
 
@@ -413,28 +415,64 @@ cell_resource_allocator::cell_resource_allocator(const cell_configuration& cfg_)
 // receive indication message from outbound
 void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
 {
+  // A CRB bitmap bit set to true means the CRB is blocked on all symbols and cannot be used for any allocation.
+  //
   // TEMPORARY MOCK for testing the influence of blocked CRBs in the scheduler.
   // Replace with a read of the external policy (e.g. dApp/E3) shared state once that path is wired up.
-  // A CRB bitmap bit set to true means the CRB is blocked on all symbols and cannot be used for allocations.
   //
-  // Disabled by default so unit tests run unblocked. Enable with the environment variable
-  // OCUDU_BLOCKED_CRBS_MOCK=1 to exercise the blocked-CRB path.
-  static const bool mock_enabled = [] {
-    const char* env = std::getenv("OCUDU_BLOCKED_CRBS_MOCK");
-    return env != nullptr && std::strcmp(env, "1") == 0;
-  }();
-  if (not mock_enabled) {
-    blocked_crbs.reset();
-    return;
-  }
-
+  // Sources of blocked CRBs, in priority order:
+  //  1. The OCUDU_BLOCKED_CRBS_MOCK environment variable. When set to a comma-separated list of "start-stop" ranges
+  //     (e.g. "0-15,40-45"), those CRBs are blocked. The legacy value "1" blocks the middle third of the carrier.
+  //  2. The scheduler expert configuration (e.g. cell_cfg.scheduler.blocked_crbs in the gNB yml).
   const auto carrier_dims = get_carrier_rb_dims(cfg.params.dl_cfg_common.freq_info_dl.scs_carrier_list.back());
   blocked_crbs.resize(carrier_dims.stop());
   blocked_crbs.reset();
-  // Block the middle third of the carrier: [start + width/3, start + 2*width/3).
-  const unsigned start = carrier_dims.start() + carrier_dims.length() / 3;
-  const unsigned stop  = carrier_dims.start() + 2 * carrier_dims.length() / 3;
-  blocked_crbs.fill(start, stop);
+
+  // Helper that fills the blocked bitmap with the given CRB interval, clamped to the carrier dimensions.
+  auto add_blocked_range = [this, &carrier_dims](unsigned crb_start, unsigned crb_stop) {
+    if (crb_stop <= crb_start or crb_start >= carrier_dims.stop()) {
+      return;
+    }
+    const unsigned clamped_stop = std::min(crb_stop, carrier_dims.stop());
+    blocked_crbs.fill(crb_start, clamped_stop);
+  };
+
+  // 1. Environment variable override.
+  const char* env = std::getenv("OCUDU_BLOCKED_CRBS_MOCK");
+  if (env != nullptr && env[0] != '\0') {
+    if (std::strcmp(env, "1") == 0) {
+      // Legacy behaviour: block the middle third of the carrier.
+      const unsigned start = carrier_dims.start() + carrier_dims.length() / 3;
+      const unsigned stop  = carrier_dims.start() + 2 * carrier_dims.length() / 3;
+      add_blocked_range(start, stop);
+    } else {
+      // Comma-separated list of "start-stop" ranges, e.g. "0-15,40-45".
+      const std::string_view ranges(env);
+      size_t                 pos = 0;
+      while (pos < ranges.size()) {
+        const size_t comma_pos = ranges.find(',', pos);
+        const std::string_view range =
+            comma_pos == std::string_view::npos ? ranges.substr(pos) : ranges.substr(pos, comma_pos - pos);
+        const size_t dash_pos = range.find('-');
+        if (dash_pos != std::string_view::npos) {
+          const std::string start_str(range.substr(0, dash_pos));
+          const std::string stop_str(range.substr(dash_pos + 1));
+          add_blocked_range(static_cast<unsigned>(std::strtoul(start_str.c_str(), nullptr, 10)),
+                            static_cast<unsigned>(std::strtoul(stop_str.c_str(), nullptr, 10)));
+        }
+        if (comma_pos == std::string_view::npos) {
+          break;
+        }
+        pos = comma_pos + 1;
+      }
+    }
+    return;
+  }
+
+  // 2. Scheduler expert configuration.
+  for (const crb_interval& blocked : cfg.expert_cfg.ue.blocked_crbs) {
+    add_blocked_range(blocked.start(), blocked.stop());
+  }
 }
 
 void cell_resource_allocator::slot_indication(slot_point sl_tx)
