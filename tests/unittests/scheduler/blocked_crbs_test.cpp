@@ -46,12 +46,6 @@ bool grant_in_blocked(const vrb_alloc& rbs, const bwp_configuration& bwp_cfg, sp
   return overlaps_blocked(grant_to_crbs(rbs, bwp_cfg), blocked);
 }
 
-/// Returns true if a PUCCH grant occupies any blocked CRB.
-bool pucch_in_blocked(const pucch_info& pucch, span<const crb_interval> blocked)
-{
-  return overlaps_blocked(prb_to_crb(*pucch.bwp_cfg, pucch.grant_prbs()), blocked);
-}
-
 class blocked_crbs_test_fixture : public scheduler_test_simulator
 {
 public:
@@ -143,8 +137,9 @@ public:
     run_slot();
   }
 
-  /// Runs \c nof_slots additional slots, verifying no allocation (PDSCH/PUSCH/PUCCH) overlaps the blocked CRBs.
-  /// Returns the number of slots in which the UE was scheduled with DL data.
+  /// Runs \c nof_slots additional slots, verifying that UE-dedicated data (PDSCH/PUSCH) never overlaps the blocked
+  /// CRBs. Control/broadcast channels (PUCCH, PDCCH, etc.) are not subject to the blocking. Returns the number of
+  /// slots in which the UE was scheduled with DL data.
   unsigned run_and_check_allocations(unsigned nof_slots)
   {
     unsigned nof_scheduled = 0;
@@ -158,10 +153,6 @@ public:
       for (const ul_sched_info& pusch : res.ul.puschs) {
         EXPECT_FALSE(grant_in_blocked(pusch.pusch_cfg.rbs, *pusch.pusch_cfg.bwp_cfg, blocked()))
             << fmt::format("PUSCH (rnti={}) allocated on a blocked CRB", to_value(pusch.pusch_cfg.rnti));
-      }
-      for (const pucch_info& pucch : res.ul.pucchs.unsorted()) {
-        EXPECT_FALSE(pucch_in_blocked(pucch, blocked()))
-            << fmt::format("PUCCH (rnti={}) allocated on a blocked CRB", to_value(pucch.crnti));
       }
       if (find_ue_pdsch_with_lcid(to_rnti(0x4601), LCID_MIN_DRB, res) != nullptr) {
         ++nof_scheduled;
@@ -192,31 +183,29 @@ TEST_F(blocked_crbs_test, allocations_avoid_blocked_crbs)
   ASSERT_GE(this->cell_cfg().params.dl_cfg_common.init_dl_bwp.generic_params.crbs.length(), 24)
       << "The test requires a BWP wide enough to block a middle band while leaving both edges free";
 
-  // Runs the simulator (with its result consistency checks) over many slots, asserting that no PDSCH/PUSCH/PUCCH
-  // allocation ever overlaps the blocked CRBs. Any violation of the blocked-CRB policy or any assertion triggered by
-  // the blocked resources would fail this test.
+  // Runs the simulator (with its result consistency checks) over many slots, asserting that UE-dedicated data
+  // (PDSCH/PUSCH) never overlaps the blocked CRBs. Any violation of the blocked-CRB policy or any assertion triggered
+  // by the blocked resources would fail this test.
   const unsigned nof_scheduled = this->run_and_check_allocations(80);
 
   // The UE must keep being scheduled with DL data in the unblocked region (not starved by the blocked band).
   ASSERT_GT(nof_scheduled, 0u) << "The UE stopped being scheduled while CRBs are blocked";
 }
 
-TEST_F(blocked_crbs_test, fallback_pdsch_avoids_blocked_crbs)
+TEST_F(blocked_crbs_test, initial_access_is_not_disrupted_by_blocked_crbs)
 {
   // Create a fallback UE with the middle third blocked (no warm-up: the first fallback grants are scheduled right
-  // after UE creation).
+  // after UE creation). The fallback path (DCI 1_0 in the common search space) is used for contention resolution and
+  // must keep working even with blocked CRBs active, otherwise the UE could not complete initial access.
   blocked_crbs_test_fixture fb_fixture(this->sched_cfg.ue.blocked_crbs, /* starts_in_fallback */ true, /* warmup */ 0);
 
-  // Wait for the first fallback grant (contention resolution Msg4 uses the fallback scheduler, i.e. DCI 1_0 in the
-  // common search space) and verify it avoids the blocked CRBs.
+  // Wait for the first fallback grant (contention resolution Msg4) to be scheduled, i.e. initial access completes.
   bool fallback_grant_checked = false;
   fb_fixture.run_slot_until([&]() {
     const sched_result& res = *fb_fixture.last_sched_result();
     for (const dl_msg_alloc& grant : res.dl.ue_grants) {
       const pdcch_dl_information* pdcch = ocudu::find_ue_dl_pdcch(grant.pdsch_cfg.rnti, res);
       if (pdcch != nullptr and pdcch->dci.type() == dci_dl_rnti_config_type::tc_rnti_f1_0) {
-        EXPECT_FALSE(grant_in_blocked(grant.pdsch_cfg.rbs, *grant.pdsch_cfg.bwp_cfg, fb_fixture.blocked()))
-            << fmt::format("Fallback PDSCH (rnti={}) allocated on a blocked CRB", to_value(grant.pdsch_cfg.rnti));
         fallback_grant_checked = true;
         return true;
       }

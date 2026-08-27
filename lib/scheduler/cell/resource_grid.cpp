@@ -5,6 +5,7 @@
 #include "resource_grid.h"
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/scheduler/resource_grid_util.h"
+#include "ocudu/support/blocked_crbs_provider.h"
 #include "ocudu/support/compiler.h"
 #include <algorithm>
 #include <cstdlib>
@@ -271,24 +272,6 @@ cell_slot_resource_grid::used_prbs(subcarrier_spacing scs, crb_interval crb_lims
   return carrier.subslot_rbs.used_prbs(crb_lims, symbols);
 }
 
-void cell_slot_resource_grid::fill_blocked(const crb_bitmap& blocked)
-{
-  if (not blocked.any()) {
-    return;
-  }
-  for (auto& carrier : carrier_grids) {
-    const crb_interval dims       = carrier.subslot_rbs.rb_dims();
-    const unsigned     block_stop = std::min(dims.stop(), static_cast<unsigned>(blocked.size()));
-    if (block_stop <= dims.start()) {
-      continue;
-    }
-    for_each_interval(blocked, dims.start(), block_stop, [&carrier](size_t crb_start, size_t crb_stop) {
-      carrier.subslot_rbs.fill(ofdm_symbol_range{0, NOF_OFDM_SYM_PER_SLOT_NORMAL_CP},
-                               crb_interval{static_cast<unsigned>(crb_start), static_cast<unsigned>(crb_stop)});
-    });
-  }
-}
-
 bool cell_slot_resource_grid::all_set(grant_info grant) const
 {
   const auto& carrier = get_carrier(grant.scs);
@@ -326,9 +309,8 @@ cell_slot_resource_allocator::cell_slot_resource_allocator(const cell_configurat
 
 cell_slot_resource_allocator::cell_slot_resource_allocator(const cell_configuration&  cfg_,
                                                            span<scs_specific_carrier> dl_scs_carriers,
-                                                           span<scs_specific_carrier> ul_scs_carriers,
-                                                           const crb_bitmap*         blocked_crbs_) :
-  cfg(cfg_), dl_res_grid(dl_scs_carriers), ul_res_grid(ul_scs_carriers), blocked_crbs(blocked_crbs_)
+                                                           span<scs_specific_carrier> ul_scs_carriers) :
+  cfg(cfg_), dl_res_grid(dl_scs_carriers), ul_res_grid(ul_scs_carriers)
 {
   result.ul.pucchs.reserve(MAX_PUCCH_PDUS_PER_SLOT);
 }
@@ -337,12 +319,6 @@ void cell_slot_resource_allocator::slot_indication(slot_point sl)
 {
   // Clear previous results.
   clear();
-
-  // Mark blocked CRBs as occupied on all symbols so every allocator (data, control and fallback) avoids them.
-  if (blocked_crbs != nullptr) {
-    dl_res_grid.fill_blocked(*blocked_crbs);
-    ul_res_grid.fill_blocked(*blocked_crbs);
-  }
 
   // Initiate new slot in the same grid ring location.
   slot                     = sl;
@@ -406,7 +382,7 @@ cell_resource_allocator::cell_resource_allocator(const cell_configuration& cfg_)
         ul_scs_carriers.emplace_back(carrier);
       }
     }
-    slots.emplace_back(cfg, dl_scs_carriers, ul_scs_carriers, &blocked_crbs);
+    slots.emplace_back(cfg, dl_scs_carriers, ul_scs_carriers);
     dl_scs_carriers.clear();
     ul_scs_carriers.clear();
   }
@@ -417,10 +393,9 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
 {
   // A CRB bitmap bit set to true means the CRB is blocked on all symbols and cannot be used for any allocation.
   //
-  // TEMPORARY MOCK for testing the influence of blocked CRBs in the scheduler.
-  // Replace with a read of the external policy (e.g. dApp/E3) shared state once that path is wired up.
-  //
   // Sources of blocked CRBs, in priority order:
+  //  0. Dynamic indication from the external policy source (dApp) via the PHY tap ZMQ indication subscriber
+  //     (see ocudu/support/blocked_crbs_provider.h). Takes precedence over the static sources below.
   //  1. The OCUDU_BLOCKED_CRBS_MOCK environment variable. When set to a comma-separated list of "start-stop" ranges
   //     (e.g. "0-15,40-45"), those CRBs are blocked. The legacy value "1" blocks the middle third of the carrier.
   //  2. The scheduler expert configuration (e.g. cell_cfg.scheduler.blocked_crbs in the gNB yml).
@@ -436,6 +411,16 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
     const unsigned clamped_stop = std::min(crb_stop, carrier_dims.stop());
     blocked_crbs.fill(crb_start, clamped_stop);
   };
+
+  // 0. Dynamic blocked CRBs received from the external policy source (dApp) through the PHY tap indication subscriber.
+  //    The reported PRBs are interpreted as CRB indices. An indication takes precedence over the static mocks below;
+  //    the scheduler only acquires the provider mutex briefly, so the dApp thread never disrupts the scheduling path.
+  if (auto dyn_prbs = get_blocked_crbs_provider().latest_blocked_prbs()) {
+    for (uint16_t prb : *dyn_prbs) {
+      add_blocked_range(prb, static_cast<unsigned>(prb) + 1);
+    }
+    return;
+  }
 
   // 1. Environment variable override.
   const char* env = std::getenv("OCUDU_BLOCKED_CRBS_MOCK");
