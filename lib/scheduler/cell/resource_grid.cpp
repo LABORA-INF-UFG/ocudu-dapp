@@ -3,10 +3,12 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "resource_grid.h"
+#include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/ran/slot_pdu_capacity_constants.h"
 #include "ocudu/scheduler/resource_grid_util.h"
 #include "ocudu/support/blocked_crbs_provider.h"
 #include "ocudu/support/compiler.h"
+#include "fmt/ranges.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -418,6 +420,14 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
   if (auto dyn_prbs = get_blocked_crbs_provider().latest_blocked_prbs()) {
     for (uint16_t prb : *dyn_prbs) {
       add_blocked_range(prb, static_cast<unsigned>(prb) + 1);
+    }
+    if (*dyn_prbs != last_dyn_blocked_prbs) {
+      ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("SCHED");
+      logger.info("cell={}: Blocked CRBs applied from dApp indication ({} PRBs): {}",
+                  cfg.cell_index,
+                  dyn_prbs->size(),
+                  fmt::join(*dyn_prbs, ","));
+      last_dyn_blocked_prbs = *dyn_prbs;
     }
     return;
   }

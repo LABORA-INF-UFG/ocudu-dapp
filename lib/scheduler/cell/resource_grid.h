@@ -325,6 +325,9 @@ struct cell_resource_allocator {
 
   crb_bitmap blocked_crbs;
 
+  /// Last blocked PRB list applied from the external dApp indication (used to log changes only).
+  std::vector<uint16_t> last_dyn_blocked_prbs;
+
   explicit cell_resource_allocator(const cell_configuration& cfg_);
 
   void update_blocked_crbs(slot_point sl_tx);
