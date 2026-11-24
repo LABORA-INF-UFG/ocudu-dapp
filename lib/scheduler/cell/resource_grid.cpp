@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 using namespace ocudu;
@@ -431,14 +432,18 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
     }
     if (*dyn_prbs != last_dyn_blocked_prbs) {
       ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("SCHED");
+      // fmt::format of the fmt::join views is required before passing them to the logger; otherwise the deferred
+      // formatting can read freed memory and print garbage values instead of the reported PRBs.
+      const std::string received_prbs_str  = fmt::format("{}", fmt::join(*dyn_prbs, ","));
+      const std::string effective_prbs_str = fmt::format("{}", fmt::join(effective_prbs, ","));
       // Log both the received and the effective sets. The effective set is exactly what add_blocked_range() applied,
       // so this line can be compared directly with the PDSCH/PUSCH allocations.
       logger.info("cell={}: Blocked CRBs applied from dApp indication ({} PRBs): {}; effective ({} PRBs): {}",
                   cfg.cell_index,
                   dyn_prbs->size(),
-                  fmt::join(*dyn_prbs, ","),
+                  received_prbs_str,
                   effective_prbs.size(),
-                  fmt::join(effective_prbs, ","));
+                  effective_prbs_str);
       if (effective_prbs.size() != dyn_prbs->size()) {
         logger.warning("cell={}: Ignored {} dApp blocked CRB(s) outside the carrier range [0, {})",
                        cfg.cell_index,
