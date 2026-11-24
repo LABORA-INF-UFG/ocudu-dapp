@@ -418,15 +418,33 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
   //    The reported PRBs are interpreted as CRB indices. An indication takes precedence over the static mocks below;
   //    the scheduler only acquires the provider mutex briefly, so the dApp thread never disrupts the scheduling path.
   if (auto dyn_prbs = get_blocked_crbs_provider().latest_blocked_prbs()) {
+    // Only CRBs inside the carrier can be blocked. The dApp may be configured for a different carrier width, so
+    // discard out-of-range indices here instead of silently dropping them inside add_blocked_range().
+    std::vector<uint16_t> effective_prbs;
+    effective_prbs.reserve(dyn_prbs->size());
     for (uint16_t prb : *dyn_prbs) {
+      if (prb >= carrier_dims.stop()) {
+        continue;
+      }
       add_blocked_range(prb, static_cast<unsigned>(prb) + 1);
+      effective_prbs.push_back(prb);
     }
     if (*dyn_prbs != last_dyn_blocked_prbs) {
       ocudulog::basic_logger& logger = ocudulog::fetch_basic_logger("SCHED");
-      logger.info("cell={}: Blocked CRBs applied from dApp indication ({} PRBs): {}",
+      // Log both the received and the effective sets. The effective set is exactly what add_blocked_range() applied,
+      // so this line can be compared directly with the PDSCH/PUSCH allocations.
+      logger.info("cell={}: Blocked CRBs applied from dApp indication ({} PRBs): {}; effective ({} PRBs): {}",
                   cfg.cell_index,
                   dyn_prbs->size(),
-                  fmt::join(*dyn_prbs, ","));
+                  fmt::join(*dyn_prbs, ","),
+                  effective_prbs.size(),
+                  fmt::join(effective_prbs, ","));
+      if (effective_prbs.size() != dyn_prbs->size()) {
+        logger.warning("cell={}: Ignored {} dApp blocked CRB(s) outside the carrier range [0, {})",
+                       cfg.cell_index,
+                       dyn_prbs->size() - effective_prbs.size(),
+                       carrier_dims.stop());
+      }
       last_dyn_blocked_prbs = *dyn_prbs;
     }
     return;
@@ -445,7 +463,7 @@ void cell_resource_allocator::update_blocked_crbs(slot_point sl_tx)
       const std::string_view ranges(env);
       size_t                 pos = 0;
       while (pos < ranges.size()) {
-        const size_t comma_pos = ranges.find(',', pos);
+        const size_t           comma_pos = ranges.find(',', pos);
         const std::string_view range =
             comma_pos == std::string_view::npos ? ranges.substr(pos) : ranges.substr(pos, comma_pos - pos);
         const size_t dash_pos = range.find('-');
